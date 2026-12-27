@@ -1,6 +1,6 @@
 {
   "players": [73073],
-  "people": false,
+  "people": true,
   "countries": ["Canada"],
   "communities": []
 }
