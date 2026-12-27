@@ -1,0 +1,46 @@
+name: Update events and publish
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 13 * * *' # once a day, early morning in Calgary
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: site
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch events and official results
+        continue-on-error: true
+        env:
+          ELO_KEY: ${{ secrets.ELO_KEY }}
+        run: node scripts/build-data.mjs
+      - name: Save the data file
+        continue-on-error: true
+        run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "Daily events" && git push)
+      - name: Gather the app files
+        run: |
+          mkdir _site
+          cp -r index.html app.css app.js sw.js manifest.webmanifest icons _site/
+          if [ -d data ]; then cp -r data _site/; fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
