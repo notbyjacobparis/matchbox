@@ -1,5 +1,6 @@
 'use strict';
 /* Matchbox: Riftbound match tracker. The matches and decks you enter are stored on this phone only. */
+const VERSION = 2; // raise together with version.json, so open apps notice there is something new
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -43,7 +44,7 @@ async function saveNow() {
 }
 const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 200); };
 addEventListener('pagehide', () => saveT && saveNow());
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (saveT) saveNow(); } else refresh(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (saveT) saveNow(); } else { refresh(); lookForUpdate(); } });
 
 /* ---------- cards + prices (shared with Longbox's daily file) ---------- */
 let CARDS = [], LEGENDS = [], FIELDS = [];
@@ -60,6 +61,12 @@ function useCards(d) {
 }
 const legend = n => LEGENDS.find(l => l.n === n);
 let busy = false, lastPull = 0;
+async function newVersion() { // true when GitHub has a newer app than the one that is open
+  try { const r = await fetch('version.json', { cache: 'no-store' }); return r.ok && (await r.json()).version > VERSION; } catch { return false; }
+}
+const offerUpdate = () => { if (!sheetOpen()) { toast('A new version of Matchbox is ready', async () => { await saveNow(); location.reload(); }, 'Update'); clearTimeout(toastT); } };
+let lastLook = 0;
+async function lookForUpdate() { if (DEMO || Date.now() - lastLook < 6e4) return; lastLook = Date.now(); if (await newVersion()) offerUpdate(); }
 async function refresh(force) {
   if (DEMO || busy || (!force && Date.now() - lastPull < 36e5)) return;
   busy = true; const bad = [];
@@ -285,7 +292,7 @@ function drawDeck(m) {
   m.innerHTML = `<div class="hero2">${deckArt(k, '', 1)}<button class="cam" data-a="pic" data-v="${k.id}">${ic('cam')}Picture</button><div class="in2">${donut(t, 104, `<b class="num">${cnt(t.p, '%')}</b>`)}<div class="grow"><h2>${esc(champ(k.legend))}</h2><p class="sm">${esc(title(k.legend))}</p><p class="sm">${doms(k.legend).map(d => DOM[d][0]).join(' and ') || 'Domains not listed yet'}</p></div></div></div>
   ${keys(t)}<button class="btn main wide" data-a="recWith" data-v="${k.id}">${ic('plus')}Record a match</button>
   <div class="crn solo"><span class="cs">${mine.length ? crown(26).repeat(Math.min(mine.length, 5)) : crown(26, 1)}</span><span class="grow num">${won(mine.length)}</span><button class="btn" style="min-height:44px" data-a="crownNew" data-k="${k.id}">Add a win</button></div>${mine.length ? `<div class="tros">${mine.map(trophy).join('')}</div>` : ''}
-  ${ms.length ? turnTiles(t) + (mu.length ? `<h2 class="h">Against each legend</h2>${muRows(mu)}` : '') : '<p class="dim" style="text-align:center;padding:16px">No matches with this deck yet.</p>'}
+  ${ms.length ? turnTiles(t) + (mu.length ? `<h2 class="h">Against each legend <span class="dim">Tap to edit matches</span></h2>${muRows(mu)}` : '') : '<p class="dim" style="text-align:center;padding:16px">No matches with this deck yet.</p>'}
   <h2 class="h"><span class="grow">Cards <span class="dim">${sum(k.cards, c => c.qty)} in the list</span></span><span class="num">${money(deckUsd(k))}</span></h2>
   ${k.cards.length ? '<div id="reelBox"></div>' : ''}<button class="btn wide" style="margin-top:10px" data-a="editDeck" data-v="${k.id}">${ic('pen')}${k.cards.length ? 'Edit the list' : 'Paste a deck list'}</button>
   ${k.cards.length ? `<h2 class="h">Versions <span class="dim">Saved when the list changes</span></h2><div class="list">${[...vers(k)].reverse().map((v, i) => { const n = S.crowns.filter(c => c.ver === v.id).length; return `<button class="line" data-a="ver" data-k="${k.id}" data-v="${v.id}"><span class="grow"><b style="display:block">Version ${v.no}${i ? '' : ', current'}</b><span class="dim sm num">From ${nice(v.at)}. ${verLine(k, v)}</span></span>${n ? `<span class="cs">${crown(24).repeat(Math.min(n, 3))}</span>` : ''}</button>`; }).join('')}</div>` : ''}`;
@@ -324,7 +331,7 @@ function drawStats(m) {
   ${turnTiles(t)}
   <h2 class="h">Last ${Math.min(20, ms.length)} matches <span class="dim">Up is a win, down is a loss</span></h2><div class="pip" role="img" aria-label="Results, oldest to newest">${last.slice(0, 20).reverse().map((x, i) => `<i class="${resOf(x).r}" style="animation-delay:${i * 30}ms"></i>`).join('')}</div>
   ${hard.length ? `<h2 class="h">Toughest matchups</h2>${muRows(hard)}` : ''}${good.length ? `<h2 class="h">Best matchups</h2>${muRows(good)}` : ''}
-  <h2 class="h">Match history</h2><div class="list">${last.slice(0, 60).map(x => { const r = resOf(x); return `<button class="line" data-a="match" data-v="${x.id}">${avatar(x.opp)}<span class="grow"><span class="cut" style="display:block">vs ${esc(x.opp || 'an unlisted legend')}</span><span class="dim sm cut" style="display:block">${esc(deckBy(x.deck)?.name || 'Deleted deck')}, ${fmt(asDate(x.date), { month: 'short', day: 'numeric' })}${x.ev ? ', ' + esc(x.ev.st || x.ev.n) : ''}</span></span><span class="${r.r === 'w' ? 'up' : r.r === 'l' ? 'down' : 'dim'}" style="font-weight:600">${WORD[r.r]} <span class="num">${r.w}–${r.l}</span></span></button>`; }).join('')}</div>`;
+  <h2 class="h">Match history <span class="dim">Tap to edit</span></h2><div class="list">${last.slice(0, 60).map(x => { const r = resOf(x); return `<button class="line" data-a="match" data-v="${x.id}">${avatar(x.opp)}<span class="grow"><span class="cut" style="display:block">vs ${esc(x.opp || 'an unlisted legend')}</span><span class="dim sm cut" style="display:block">${esc(deckBy(x.deck)?.name || 'Deleted deck')}, ${fmt(asDate(x.date), { month: 'short', day: 'numeric' })}${x.ev ? ', ' + esc(x.ev.st || x.ev.n) : ''}</span></span><span class="${r.r === 'w' ? 'up' : r.r === 'l' ? 'down' : 'dim'}" style="font-weight:600">${WORD[r.r]} <span class="num">${r.w}–${r.l}</span></span></button>`; }).join('')}</div>`;
 }
 function drawOfficial(m, seg) {
   const d = me();
@@ -464,7 +471,7 @@ function shut() { if (!sheetOpen()) return; $('#sheet').hidden = $('#shade').hid
   g.onpointerup = g.onpointercancel = () => { y0 = null; if (dy > 90) shut(); else s.style.transform = ''; }; }
 addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
 let toastT, undoF = null;
-function toast(t, undo) { const el = $('#toast'); clearTimeout(toastT); undoF = undo || null; el.innerHTML = `<span class="grow">${esc(t)}</span>${undo ? '<button data-a="undo">Undo</button>' : ''}`; el.hidden = false; toastT = setTimeout(() => { el.hidden = true; undoF = null; }, undo ? 7000 : 4000); }
+function toast(t, undo, label = 'Undo') { const el = $('#toast'); clearTimeout(toastT); undoF = undo || null; el.innerHTML = `<span class="grow">${esc(t)}</span>${undo ? `<button data-a="undo">${label}</button>` : ''}`; el.hidden = false; toastT = setTimeout(() => { el.hidden = true; undoF = null; }, undo ? 7000 : 4000); }
 function undoable(t, fn) { const was = structuredClone({ decks: S.decks, matches: S.matches, crowns: S.crowns }); fn(); saveNow(); toast(t, () => Object.assign(S, was)); }
 
 function legendSheet(head2, on, then) {
@@ -496,10 +503,39 @@ function picSheet(k) { // choose what fills a deck's preview
   <button class="btn wide" data-a="ownPic" data-v="deck:${k.id}">${ic('cam')}${own ? 'Change your photo' : 'Use your own photo'}</button>${own ? `<button class="btn wide" style="margin-top:10px" data-a="dropPic" data-v="deck:${k.id}">Remove your photo</button>` : ''}
   <div class="lgrid">${l.map(c => picTile(now === c.id, 'cover', c.id, cardArt(c), `${esc(c.ty === 'Legend' ? champ(c.n) : c.n)}<span>${esc(c.ty === 'Legend' ? verWord(c) + ' legend' : c.ty)}</span>`)).join('')}</div>`);
 }
+const matchLine = (m, from) => { const r = resOf(m); return `<button class="line mline" data-a="match" data-v="${m.id}" ${from ? 'data-from="1"' : ''}><span class="grow"><b class="cut" style="display:block">${esc(deckBy(m.deck)?.name || 'Deleted deck')}</b><span class="dim sm cut" style="display:block">${esc([nice(m.date), m.ev?.st || m.ev?.n, m.who && 'vs ' + m.who].filter(Boolean).join(', '))}</span><span class="gms">${m.games.map(g => `<i class="${g.w}">${g.w === 'w' ? 'W' : g.w === 'l' ? 'L' : 'D'}${g.f ? `<small>${g.f === 1 ? '1st' : '2nd'}</small>` : ''}</i>`).join('')}</span>${m.note ? `<span class="dim sm cut" style="display:block;margin-top:5px">${esc(m.note)}</span>` : ''}</span><span class="${r.r === 'w' ? 'up' : r.r === 'l' ? 'down' : 'dim'}" style="font-weight:600">${WORD[r.r]} <span class="num">${r.w}–${r.l}</span></span><span class="dim">${ic('pen')}</span></button>`; };
+
+/* editing a match: works on a copy, nothing changes until Save */
+let E = null;
+const editBits = () => JSON.stringify([E.m.deck, E.m.opp, E.m.date, E.m.ver, E.m.who, E.m.note, E.m.ev?.n || '', played(E.m)]);
+function startEdit(m, from) { const c = structuredClone(m); while (c.games.length < 3) c.games.push({}); c.who ||= ''; c.note ||= ''; E = { m: c, from }; E.was = editBits(); editSheet(); }
+function keepEdit() {
+  const m = E.m; if (!$('#eDate')) return; m.date = $('#eDate').value || m.date; m.who = $('#eWho').value.trim(); m.note = $('#eNote').value.trim();
+  const t = $('#eEv').value.trim(); if (t !== (m.ev?.n || '')) m.ev = t ? { id: 'own:' + flat(t) + m.date, n: t } : null;
+}
+const leftEdit = () => { keepEdit(); if (E && editBits() !== E.was) { const mine = E; toast('Your edits were not saved', () => { E = mine; editSheet(); }, 'Keep editing'); } E = null; };
+function editSheet() {
+  D = {}; const m = E.m, k = deckBy(m.deck), vs = k ? vers(k) : [], y = $('#eDate') ? $('#sheetBody').scrollTop : 0, near = (live()?.events || []).filter(e => evDay(e) === m.date && e.c === S.city).slice(0, 8);
+  const g = i => `<div class="game" style="animation:none"><h3>${i + 1}</h3><div class="pair" role="group" aria-label="Game ${i + 1}, turn order">${[[1, 'First'], [2, 'Second']].map(([v, t]) => `<button data-a="eF" data-i="${i}" data-v="${v}" class="${m.games[i].f === v ? 'on' : ''}" aria-pressed="${m.games[i].f === v}">${t}</button>`).join('')}</div><div class="pair" role="group" aria-label="Game ${i + 1}, result">${[['w', 'Won'], ['l', 'Lost']].map(([v, t]) => `<button data-a="eW" data-i="${i}" data-v="${v}" class="${v} ${m.games[i].w === v ? 'on' : ''}" aria-pressed="${m.games[i].w === v}">${t}</button>`).join('')}</div></div>`;
+  const gs = played(m), r = resOf({ games: gs });
+  sheet(`<div class="row"><h2 class="grow">Edit match</h2><b class="${r.r === 'w' ? 'up' : r.r === 'l' ? 'down' : 'dim'} num" style="font-size:19px">${gs.length ? `${WORD[r.r]} ${r.w}–${r.l}` : 'No result'}</b></div>
+  <button class="opb" data-a="eOpp" aria-label="Opponent: ${esc(m.opp || 'not chosen')}. Tap to change">${m.opp ? art(m.opp, 'wide', 1) : ''}<span><b>${esc(m.opp ? champ(m.opp) : 'Choose the opponent')}</b>${esc(m.opp ? title(m.opp) : 'Which legend did you play?')}</span><em>Change</em></button>
+  ${[0, 1, ...(third(m) ? [2] : [])].map(g).join('')}
+  <div class="f"><span>Your deck</span><div class="wrap">${S.decks.map(d => chip('eDeck', d.id, d.name, d.id === m.deck)).join('')}</div></div>
+  ${vs.length > 1 ? `<div class="f"><span>Version you played</span><div class="wrap">${[...vs].reverse().map(v => chip('eVer', v.id, `Version ${v.no}`, v.id === m.ver)).join('')}</div></div>` : ''}
+  <label class="f"><span>Date</span><input class="in" type="date" id="eDate" value="${m.date}" max="${dayOf()}"></label>
+  <label class="f"><span>Event</span><input class="in" id="eEv" value="${esc(m.ev?.n || '')}" placeholder="Event name (optional)" autocomplete="off"></label>${near.length ? `<div class="wrap" style="margin-top:8px">${near.map(e => chip('eEvt', e.id, e.st || e.n, m.ev?.id === e.id)).join('')}</div>` : ''}
+  <label class="f"><span>Opponent's name</span><input class="in" id="eWho" value="${esc(m.who)}" placeholder="Optional" autocomplete="off"></label>
+  <label class="f"><span>Notes and key cards</span><textarea class="in" style="min-height:100px" id="eNote">${esc(m.note)}</textarea></label>
+  <button class="btn main wide" style="margin-top:18px" data-a="eSave">Save changes</button><button class="btn wide" style="margin-top:10px" data-a="eDel">Delete match</button>`, leftEdit);
+  $('#sheetBody').scrollTop = y; $('#eDate').onchange = () => { keepEdit(); editSheet(); };
+}
+const editTo = fn => { keepEdit(); fn(E.m); editSheet(); };
+const afterEdit = opp => { const back = E.from; E = null; onClose = null; if (back && opp && S.matches.some(m => m.opp === opp)) { draw(true); legSheet(opp); } else shut(); };
 function legSheet(n) {
   D = { leg: n }; const ms = recent(S.matches.filter(m => m.opp === n)), t = tally(ms), own = S.pics['leg:' + n], ps = printings(n), now = own ? 'own' : S.look[n] || legend(n)?.id;
-  sheet(`<div style="position:relative;height:230px;border-radius:22px;overflow:hidden">${art(n, '', 1)}</div><h2 style="margin-top:14px">${esc(champ(n))}</h2><p>${esc(title(n))}</p><p class="dim sm">${doms(n).map(d => DOM[d][0]).join(' and ') || 'Domains not listed yet'}</p>
-  ${ms.length ? `${keys(t)}<div class="list">${ms.slice(0, 12).map(m => { const r = resOf(m); return `<div class="line"><span class="grow"><span class="cut" style="display:block">${esc(deckBy(m.deck)?.name || 'Deleted deck')}</span><span class="dim sm">${nice(m.date)}</span></span><span class="${r.r === 'w' ? 'up' : r.r === 'l' ? 'down' : 'dim'}" style="font-weight:600">${WORD[r.r]} <span class="num">${r.w}–${r.l}</span></span></div>`; }).join('')}</div>` : ''}
+  sheet(`<div style="position:relative;height:170px;border-radius:22px;overflow:hidden">${art(n, 'wide', 1)}</div><h2 style="margin-top:14px">${esc(champ(n))}</h2><p>${esc(title(n))}</p><p class="dim sm">${doms(n).map(d => DOM[d][0]).join(' and ') || 'Domains not listed yet'}</p>
+  ${ms.length ? keys(t) : ''}<h2 class="h">Your matches <span class="dim">${ms.length ? 'Tap one to edit it' : 'None yet'}</span></h2>${ms.length ? `<div class="list">${ms.map(m => matchLine(m, 1)).join('')}</div>` : ''}<button class="btn wide" style="margin-top:12px" data-a="addVs" data-v="${esc(n)}">${ic('plus')}Add a match against ${esc(champ(n))}</button>
   <h2 class="h">Picture for this legend</h2>${ps.length > 1 ? `<div class="lgrid" style="margin:0 0 12px">${ps.map(c => picTile(now === c.id, 'look', c.id, cardArt(c), `${esc(verWord(c))}<span>${esc(c.s)} ${esc(c.num)}</span>`)).join('')}</div>` : ''}<button class="btn wide" data-a="ownPic" data-v="leg:${esc(n)}">${ic('cam')}${own ? 'Change your photo' : 'Use your own photo'}</button>${own ? `<button class="btn wide" style="margin-top:10px" data-a="dropPic" data-v="leg:${esc(n)}">Remove your photo</button>` : ''}`);
 }
 const picAgain = key => key.startsWith('deck:') ? picSheet(deckBy(key.slice(5))) : legSheet(key.slice(4));
@@ -534,8 +570,8 @@ function evSheet(e) {
 function settings() {
   const u = live()?.updated;
   sheet(`<h2>Settings</h2><p class="dim" style="margin:8px 0 14px">${S.matches.length} matches and ${S.decks.length} decks, saved on this phone.${u ? ` Events and official results last updated ${new Date(u).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : ''}${S.rate ? ` 1 USD = ${S.rate.v} CAD.` : ''}</p>
-  <button class="btn main wide" data-a="invite">Invite friends</button><button class="btn wide" style="margin-top:10px" data-a="player">Player: ${esc(me()?.name || 'not chosen')}</button><button class="btn wide" style="margin-top:10px" data-a="refresh">Refresh everything</button><button class="btn wide" style="margin-top:10px" data-a="backup">Back up to a file</button><button class="btn wide" style="margin-top:10px" data-a="restore">Restore a backup</button>
-  <p class="dim sm" style="margin-top:18px">Win rate is wins divided by wins plus losses, so draws don't count.</p><p class="dim sm" style="margin-top:10px">Official results and event listings: eloshowdown.com. Prices: TCGplayer through TCGCSV. Card images: Riot Games, through Riftcodex, and TCGplayer.</p><p class="dim sm" style="margin-top:10px">Matchbox was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>`);
+  <button class="btn main wide" data-a="invite">Invite friends</button><button class="btn wide" style="margin-top:10px" data-a="player">Player: ${esc(me()?.name || 'not chosen')}</button><button class="btn wide" style="margin-top:10px" data-a="refresh">Refresh everything</button><button class="btn wide" style="margin-top:10px" data-a="checkApp">Check for app updates</button><button class="btn wide" style="margin-top:10px" data-a="backup">Back up to a file</button><button class="btn wide" style="margin-top:10px" data-a="restore">Restore a backup</button>
+  <p class="dim sm" style="margin-top:18px">Matchbox version ${VERSION}. Updates never touch your decks or matches.</p><p class="dim sm" style="margin-top:10px">Win rate is wins divided by wins plus losses, so draws don't count.</p><p class="dim sm" style="margin-top:10px">Official results and event listings: eloshowdown.com. Prices: TCGplayer through TCGCSV. Card images: Riot Games, through Riftcodex, and TCGplayer.</p><p class="dim sm" style="margin-top:10px">Matchbox was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>`);
 }
 
 async function send(text, copied) {
@@ -547,7 +583,7 @@ const recGo = o => { S.draft = newDraft(o); save(); go(() => { tab = 'rec'; }); 
 const A = {
   tab: d => { reelAt = 0; rAll = mAll = false; drawRec.key = ''; go(() => { if (tab === d.v) { deckId = null; eDay = ''; } tab = d.v; }); },
   cur: () => { if (S.cur === 'USD' && !S.rate) return toast('The exchange rate has not loaded yet. Check your signal.'); S.cur = S.cur === 'CAD' ? 'USD' : 'CAD'; save(); draw(true); },
-  close: shut, undo: () => { const f = undoF; $('#toast').hidden = true; if (f) { f(); saveNow(); draw(true); } }, settings, refresh: () => { if (DEMO) return toast('Live updates start in the installed app.'); shut(); toast('Updating…'); refresh(true); },
+  close: shut, undo: () => { const f = undoF; $('#toast').hidden = true; if (f) { const leg = D?.leg; f(); saveNow(); draw(true); if (leg && sheetOpen()) legSheet(leg); } }, settings, refresh: () => { if (DEMO) return toast('Live updates start in the installed app.'); shut(); toast('Updating…'); refresh(true); },
   decks: () => { reelAt = 0; go(() => { deckId = null; }); },
   deck: d => { const w = $('#wheel'), i = +d.i; if (Math.abs(i - w.scrollTop / 136) > .6 && !calm) return w.scrollTo({ top: i * 136, behavior: 'smooth' }); reelAt = 0; go(() => { deckId = d.v; }); },
   newDeck: () => deckSheet(), editDeck: d => deckSheet(deckBy(d.v)),
@@ -573,6 +609,7 @@ const A = {
   crownDel: () => { const { crown: c } = D; shut(); undoable('Crown removed', () => { S.crowns = S.crowns.filter(x => x.id !== c.id); }); draw(true); },
   notSk: d => { const n = D.season; (S.notSkirmish ??= []).push(d.d); saveNow(); seasonSheet(n); toast('Okay, that one stays uncrowned', () => { S.notSkirmish = S.notSkirmish.filter(x => x !== d.d); }); },
   verUse: () => { const { k, v } = D, l = structuredClone(verCards(k, v)); shut(); undoable(`Version ${v.no}'s list is current again`, () => changeList(k, l)); draw(true); },
+  checkApp: async () => { if (DEMO) return toast('Updates work in the installed app.'); shut(); if (await newVersion()) offerUpdate(); else toast(navigator.onLine ? `You have the newest version (${VERSION})` : 'No signal. Try again when you are online.'); },
   player: playerSheet, invite: inviteSheet,
   iam: d => { S.me = d.v; saveNow(); if (sheetOpen()) shut(); else draw(); toast(`Showing results for ${me().name}`); },
   ask: () => { const n = $('#askName').value.trim(); if (!n) return toast('Type your player name first.'); send(`Please add me to Matchbox. My Riftbound player name is: ${n}`, 'Request copied. Paste it in a message to your friend.'); },
@@ -599,12 +636,17 @@ const A = {
     const i = S.matches.findIndex(x => x.id === m.id); i < 0 ? S.matches.push(m) : S.matches[i] = m;
     S.draft = d.edit || d.fill ? null : newDraft({ deck: d.deck, ev: d.ev, date: d.date }); saveNow(); drawRec.key = ''; draw(); $('#main').scrollTop = 0; slam(m);
   },
-  match: d => {
-    const m = S.matches.find(x => x.id === d.v), r = resOf(m); D = { m };
-    sheet(`<h2>${WORD[r.r]} ${r.w}–${r.l} vs ${esc(m.opp || 'an unlisted legend')}</h2><p class="dim" style="margin:6px 0 10px">${esc(deckBy(m.deck)?.name || '')}, ${nice(m.date)}${m.ev ? ', ' + esc(m.ev.n) : ''}${m.who ? '. Opponent: ' + esc(m.who) : ''}</p><div class="list">${m.games.map((g, i) => `<div class="line"><span class="grow">Game ${i + 1}<span class="dim">${g.f ? `, went ${g.f === 1 ? 'first' : 'second'}` : ''}</span></span><b class="${g.w === 'w' ? 'up' : 'down'}">${g.w === 'w' ? 'Won' : 'Lost'}</b></div>`).join('')}</div>${m.note ? `<p style="margin-top:14px;white-space:pre-wrap">${esc(m.note)}</p>` : ''}<div class="duo"><button class="btn" data-a="mEdit">${ic('pen')}Edit</button><button class="btn" data-a="mDel">Delete</button></div>`);
+  match: d => startEdit(S.matches.find(x => x.id === d.v), !!d.from),
+  addVs: d => { const deck = tab === 'decks' && deckId || newDraft().deck; shut(); recGo({ opp: d.v, deck }); },
+  eF: d => editTo(m => { const g = m.games[d.i]; g.f = g.f === +d.v ? 0 : +d.v; }), eW: d => editTo(m => { const g = m.games, x = g[d.i]; x.w = x.w === d.v ? undefined : d.v; if (g[0].w && g[0].w === g[1].w) g[2] = {}; }),
+  eDeck: d => editTo(m => { if (m.deck !== d.v) { m.deck = d.v; m.ver = curVer(deckBy(d.v)).id; } }), eVer: d => editTo(m => { m.ver = d.v; }),
+  eEvt: d => { keepEdit(); const e = findEv(d.v); E.m.ev = E.m.ev?.id === e.id ? null : { id: e.id, n: e.n, st: e.st, s: e.s }; $('#eEv').value = E.m.ev?.n || ''; editSheet(); },
+  eOpp: () => { keepEdit(); const mine = E; legendSheet("Opponent's legend", mine.m.opp, n => { E = mine; E.m.opp = n; editSheet(); }); onClose = leftEdit; },
+  eSave: () => {
+    keepEdit(); const m = structuredClone(E.m); m.games = played(m); if (!m.games.length) return toast('Mark who won at least one game.'); if (m.date > dayOf()) return toast('That date is in the future.');
+    undoable('Match updated', () => { S.matches = S.matches.map(x => x.id === m.id ? m : x); }); afterEdit(m.opp);
   },
-  mEdit: () => { const { m } = D; shut(); const g = structuredClone(m.games); while (g.length < 3) g.push({}); recGo({ ...structuredClone(m), games: g, edit: m.id, wasDeck: m.deck }); },
-  mDel: () => { const { m } = D; shut(); undoable('Match deleted', () => { S.matches = S.matches.filter(x => x.id !== m.id); }); draw(true); },
+  eDel: () => { const { id, opp } = E.m; undoable('Match deleted', () => { S.matches = S.matches.filter(x => x.id !== id); }); afterEdit(opp); },
   mEv: d => { keepMore(); const e = d.v && findEv(d.v); S.draft.ev = e ? { id: e.id, n: e.n, st: e.st, s: e.s } : null; save(); moreSheet(); },
   eType: d => { eType = d.v; draw(true); }, eDay: d => { eDay = eDay === d.v ? '' : d.v; draw(true); }, ev: d => evSheet(findEv(d.v)),
   fav: d => { const e = findEv(d.v); S.fav[e.id] ? delete S.fav[e.id] : S.fav[e.id] = e; save(); if (sheetOpen()) evSheet(e); else evList(); },
@@ -632,5 +674,5 @@ let rz, rw = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz
   if (DEMO) { useCards(DEMO); if (!(S.sv > 2)) DEMO.fill(S, { dayOf, dayAdd, parseList }), save(); return draw(); }
   draw(); navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  refresh();
+  refresh(); lookForUpdate();
 })();

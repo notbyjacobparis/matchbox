@@ -37,7 +37,7 @@ jobs:
       - name: Gather the app files
         run: |
           mkdir _site
-          cp -r index.html app.css app.js sw.js manifest.webmanifest icons _site/
+          cp -r index.html app.css app.js sw.js version.json manifest.webmanifest icons _site/
           if [ -d data ]; then cp -r data _site/; fi
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -27,7 +27,7 @@ self.addEventListener('fetch', e => {
     e.respondWith((async () => {
       const c = await caches.open(APP);
       try {
-        const res = await fetch(r);
+        const res = await fetch(r, u.origin === location.origin ? { cache: 'no-cache' } : undefined); // ask GitHub every time, so updates show right away
         if (res.ok) e.waitUntil(c.put(r, res.clone()));
         return res;
       } catch (err) {
